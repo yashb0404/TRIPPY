@@ -4,9 +4,11 @@ import { getTrip } from '../data/trips.js';
 import { allLegs, applyRoutes, totalKm, totalMins, fmtDur } from '../geo.js';
 import { useRoutes } from '../route.js';
 import { useTripState, rowCost } from '../store.js';
+import { useTripEdits } from '../edits.js';
 import MapPane from '../components/MapPane.jsx';
 import Price from '../components/Price.jsx';
 import Photos from '../components/Photos.jsx';
+import EditSheet from '../components/EditSheet.jsx';
 
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const TABS = ['Itinerary', 'Legs', 'Stay', 'Tasks', 'Photos'];
@@ -17,12 +19,17 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 /* the data writes stop names as sentences ("Kandy Lake.") — as a heading the
    full stop just reads like a typo, so it comes off here rather than being
    edited out of every row in trips.js */
+/* the fare for getting to a row's stop is stored against its own key, so
+   correcting the cab never touches what the place itself cost */
+const fareId = r => `${r.id}~fare`;
+const ZERO = { exp: 0, per: 'total' };
+
 const heading = s => String(s || '').replace(/\s*\.\s*$/, '');
 
 /* How you get to a stop. No mode is stored per row, but the duration and the
    note always say it in words, so read the mode off those. */
-function hopOf(r) {
-  const t = `${r.dur || ''} ${r.note || ''} ${r.s || ''}`.toLowerCase();
+function hopOf(txt) {
+  const t = String(txt || '').toLowerCase();
   if (/train|rail/.test(t)) return { icon: '🚂', word: 'by train' };
   if (/walk|on foot/.test(t)) return { icon: '🚶', word: 'on foot' };
   if (/flight|fly to/.test(t)) return { icon: '✈️', word: 'by air' };
@@ -60,10 +67,17 @@ function spanLabel(trip) {
 
 export default function Trip() {
   const { id } = useParams();
-  const trip = useMemo(() => getTrip(id), [id]);
+  const base = useMemo(() => getTrip(id), [id]);
+  const { trip, dirty, stale, revert, revertAll, code, ops } = useTripEdits(base);
+
   const { stops, regions, legMode, days, stay, tasks } = trip;
   const { s, setActual, toggleDone, toggleTask } = useTripState(trip.id);
   const [tab, setTab] = useState('Itinerary');
+  const [editing, setEditing] = useState(false);
+  const [sheet, setSheet] = useState(null);      // { dayN, edit? }
+  const [copied, setCopied] = useState(false);
+  const [freshTask, setFreshTask] = useState(null);   // put the cursor in a task the moment it appears
+
   const cal = useMemo(() => buildCalendar(trip, days), [trip, days]);
   const [open, setOpen] = useState(() => {
     const t = cal.find(c => c.isToday && c.day);
@@ -94,39 +108,43 @@ export default function Trip() {
   const currentId = (progress >= 0 && stops[progress]?.id) || stops[0]?.id || null;
   const [activeId, setActiveId] = useState(currentId);
 
+  /* a day can be deleted out from under the selection */
+  const openDay = useMemo(() => days.find(d => d.n === open) || days[0] || null, [days, open]);
+
   /* the route line is scoped to the open day only — day 2's legs shouldn't
      draw while you're still looking at day 1, and vice versa. floor = the
      leg that arrives into this day's first stop; ceil = as far as you've
      ticked today, capped at this day's own last leg. */
-  const currentDay = useMemo(() => days.find(d => d.n === open) || null, [days, open]);
   const routeRange = useMemo(() => {
-    if (!currentDay) return { from: 0, to: -1, start: -1, end: -1, local: -1 };
-    const idxs = currentDay.rows.map(r => r.at && stopIdx[r.at]).filter(v => v != null);
+    if (!openDay) return { from: 0, to: -1, start: -1, end: -1, local: -1 };
+    const idxs = openDay.rows.map(r => r.at && stopIdx[r.at]).filter(v => v != null);
     if (!idxs.length) return { from: 0, to: -1, start: -1, end: -1, local: -1 };
     const startIdx = Math.min(...idxs), endIdx = Math.max(...idxs);
     const floor = Math.max(startIdx - 1, 0);
     let local = -1;
-    for (const r of currentDay.rows) {
+    for (const r of openDay.rows) {
       if (r.at && s.done[r.id] && stopIdx[r.at] > local) local = stopIdx[r.at];
     }
     const to = Math.min(local === -1 ? floor : local, Math.max(endIdx - 1, floor));
     /* start/end/local stay day-scoped so a stop from another day never reads
        'done' just because you finished something elsewhere in the trip */
     return { from: floor, to, start: startIdx, end: endIdx, local };
-  }, [currentDay, stopIdx, s.done]);
+  }, [openDay, stopIdx, s.done]);
 
   /* every priced row on the trip */
   const allRows = useMemo(() => [
     ...days.flatMap(d => d.rows),
-    /* a row's travel cost is its own priced line — it rides on the hop strip
-       above the stop, but it counts toward the day and the trip like any other */
-    ...days.flatMap(d => d.rows).filter(r => r.travel).map(r => ({ id: `${r.id}:tr`, cost: r.travel })),
+    /* getting somewhere costs money too — the fare is its own line, keyed
+       off the row it arrives at so it can be corrected independently */
+    ...days.flatMap(d => d.rows).filter(r => r.tcost).map(r => ({ id: fareId(r), cost: r.tcost })),
     ...stay.map(x => ({ id: x.id, cost: x.cost })),
   ], [days, stay]);
 
   const money = useMemo(() => {
     let exp = 0, real = 0, filled = 0;
     for (const r of allRows) {
+      /* the row shows the room's price, but Stay is where it's counted —
+         adding it here as well is what double-counted the hotels */
       exp += rowCost(r.cost, pax, null);
       real += rowCost(r.cost, pax, s.actual[r.id]);
       if (s.actual[r.id] != null) filled++;
@@ -149,8 +167,9 @@ export default function Trip() {
     Tasks: tasksLeft, Photos: photoCount,
   };
 
-  const dayCost = d => d.rows.reduce((a, r) => a + rowCost(r.cost, pax, s.actual[r.id])
-    + (r.travel ? rowCost(r.travel, pax, s.actual[`${r.id}:tr`]) : 0), 0);
+  const dayCost = d => d.rows.reduce((a, r) =>
+    a + rowCost(r.cost, pax, s.actual[r.id])
+      + (r.tcost ? rowCost(r.tcost, pax, s.actual[fareId(r)]) : 0), 0);
   const cur = n => fmt(n);
   const inr = n => `₹${fmt(n / trip.fx)}`;
   const cx = trip.currency;
@@ -183,8 +202,66 @@ export default function Trip() {
     setActiveId(currentId || d.base);
   };
 
-  const dayPos = days.findIndex(x => x.n === open);
+  /* the fare you actually paid is keyed to the row, so when the journey moves
+     the logged amount has to move with it or it ends up on the wrong leg */
+  const shiftTravel = (dayN, r, delta) => {
+    const d = days.find(x => x.n === dayN);
+    const i = d.rows.findIndex(x => x.id === r.id), j = i + delta;
+    if (j < 0 || j >= d.rows.length) return;
+    const a = fareId(r), b = fareId(d.rows[j]);
+    const av = s.actual[a], bv = s.actual[b];
+    ops.moveTravel(dayN, r.id, delta);
+    setActual(a, bv ?? null);
+    setActual(b, av ?? null);
+  };
+
+  const dayPos = days.findIndex(x => x.n === openDay?.n);
   const stepDay = k => { const d = days[dayPos + k]; if (d) pickDay(d, true); };
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code());
+      setCopied(true); setTimeout(() => setCopied(false), 2200);
+    } catch { /* clipboard blocked — the revert button still works */ }
+  };
+
+  /* Which leg each hand-written distance is talking about.
+
+     The model is "dist/dur = the travel into this stop", but the data doesn't
+     always follow it — day 1 hangs the airport→hostel drive on the *arrival*
+     row, whose own incoming leg doesn't exist. So a row with no incoming leg
+     is read as describing the leg out of it instead. Legs spoken for here are
+     off-limits to auto-fill, otherwise the next row repeats the same journey. */
+  const claims = useMemo(() => {
+    const m = new Map();
+    for (const d of days) {
+      for (const r of d.rows) {
+        if (r.sub || !r.at || !(r.dist || r.dur)) continue;
+        const i = stopIdx[r.at];
+        if (i == null) continue;
+        const leg = i - 1 >= 0 ? i - 1 : i;
+        if (!m.has(leg)) m.set(leg, r.id);
+      }
+    }
+    return m;
+  }, [days, stopIdx]);
+
+  /* Distance and duration for the hop into a stop. A row may state them by
+     hand; when it doesn't, the leg the app already worked out from the two
+     sets of coordinates is a better number than anything typed in. */
+  const hopFor = r => {
+    if (!r.at) return null;
+    const legIdx = stopIdx[r.at] - 1;
+    const auto = legs[legIdx];
+    const taken = claims.has(legIdx) && claims.get(legIdx) !== r.id;
+    /* under 50 m apart means it's the same place, not a journey */
+    const usable = auto && auto.km >= 0.05 && !taken;
+    const dist = r.dist || (usable ? `${auto.km < 10 ? auto.km.toFixed(1) : Math.round(auto.km)} km` : null);
+    const dur = r.dur || (usable ? auto.dur : null);
+    if (!dist && !dur) return null;
+    const mode = hopOf(`${r.dur || ''} ${r.note || ''} ${r.s || ''} ${!r.dur && usable ? auto.label : ''}`);
+    return { ...mode, dist, dur, auto: !r.dist && !r.dur };
+  };
 
   return (
     <div className="shell">
@@ -195,7 +272,12 @@ export default function Trip() {
 
       <div className="pane-side" ref={paneRef}>
         <header className="thead">
-          <Link to="/" className="back"><span aria-hidden="true">←</span> all trips</Link>
+          <div className="thead-top">
+            <Link to="/" className="back"><span aria-hidden="true">←</span> all trips</Link>
+            <button className={`editbtn${editing ? ' on' : ''}`} onClick={() => setEditing(e => !e)}>
+              {editing ? '✓ Done' : '✎ Edit'}
+            </button>
+          </div>
 
           <div className="tid">
             <span className="iso">{trip.iso || trip.country.slice(0, 2).toUpperCase()}</span>
@@ -241,11 +323,45 @@ export default function Trip() {
           </nav>
         </header>
 
+        {/* shown whether or not you're editing: this is exactly the case where
+            the screen disagrees with the file and there's no way to tell */}
+        {!!stale.length && (
+          <div className="editbar stalebar">
+            <span>
+              <b>trips.js has changed</b> — {stale.join(' and ')} {stale.length > 1 ? 'are' : 'is'} still
+              showing edits you saved here, so the file's newer version isn't visible.
+            </span>
+            <div className="editbar-a">
+              {stale.map(c => (
+                <button key={c} onClick={() => revert(c)}>use file version of {c}</button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {editing && (
+          <div className="editbar">
+            <span>
+              {dirty.length
+                ? <>Editing <b>{dirty.join(', ')}</b> — saved on this device only</>
+                : <>Nothing changed yet. Anything you edit is saved here, not in <b>trips.js</b>.</>}
+            </span>
+            {!!dirty.length && (
+              <div className="editbar-a">
+                <button onClick={copyCode}>{copied ? '✓ copied' : 'copy for trips.js'}</button>
+                <button className="warn" onClick={() => { if (confirm('Throw away every edit on this trip?')) revertAll(); }}>
+                  discard
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="body">
           {tab === 'Itinerary' && cal.length > 1 && (
             <div className="cal">
               {cal.map((c, i) => {
-                const on = c.day && open === c.day.n;
+                const on = c.day && openDay?.n === c.day.n;
                 const newMon = i === 0 || c.mon !== cal[i - 1].mon;
                 return (
                   <button
@@ -265,34 +381,42 @@ export default function Trip() {
             </div>
           )}
 
-          {tab === 'Itinerary' && !days.length &&
-            <div className="empty"><b>Nothing planned yet</b><p>Send me day 1 and it lands right here.</p></div>}
+          {tab === 'Itinerary' && !days.length && (
+            <div className="empty">
+              <b>Nothing planned yet</b>
+              <p>Add your first day and start dropping stops into it.</p>
+              {editing && <button className="btn-go" onClick={() => setOpen(ops.addDay())}>Add day 1</button>}
+            </div>
+          )}
 
-          {tab === 'Itinerary' && (() => {
-            /* only the selected day ever renders here — other days live in
-               the calendar strip only, never stacked underneath as clutter */
-            const d = days.find(x => x.n === open);
-            if (!d) return null;
+          {tab === 'Itinerary' && openDay && (() => {
+            const d = openDay;
             const countable = d.rows.filter(r => !r.sub);
             const done = countable.filter(r => s.done[r.id]).length;
-            const base = stops.find(x => x.id === d.base);
+            const baseStop = stops.find(x => x.id === d.base);
 
             return (
               <article key={d.n} className="day">
                 <header className="day-h">
                   <div className="day-h-top">
                     <span className="daytag">Day {d.n}</span>
-                    {d.date && <span className="daydate">{d.date}</span>}
+                    {editing
+                      ? <input className="inline-in sm" defaultValue={d.date} placeholder="12 Sep 2026"
+                          key={`dt${d.n}`} onBlur={e => ops.updateDay(d.n, { date: e.target.value })} />
+                      : d.date && <span className="daydate">{d.date}</span>}
                     <div className="daynav">
                       <button onClick={() => stepDay(-1)} disabled={dayPos <= 0} title="Previous day">‹</button>
                       <button onClick={() => stepDay(1)} disabled={dayPos >= days.length - 1} title="Next day">›</button>
                     </div>
                   </div>
 
-                  <h2>{heading(d.title)}</h2>
+                  {editing
+                    ? <input className="inline-in big" defaultValue={d.title} placeholder="What happens today"
+                        key={`tt${d.n}`} onBlur={e => ops.updateDay(d.n, { title: e.target.value })} />
+                    : <h2>{heading(d.title)}</h2>}
 
                   <div className="day-meta">
-                    {base && <span className="pin"><i>◈</i>{base.label} · {base.name}</span>}
+                    {baseStop && <span className="pin"><i>◈</i>{baseStop.label} · {baseStop.name}</span>}
                     <span>{countable.length} stop{countable.length === 1 ? '' : 's'}</span>
                     {dayMove && <span>{dayMove.km < 10 ? dayMove.km.toFixed(1) : Math.round(dayMove.km)} km · {dayMove.dur} moving</span>}
                   </div>
@@ -309,14 +433,16 @@ export default function Trip() {
                   </div>
                 </header>
 
-                {money.filled === 0 && (
+                {money.filled === 0 && !editing && (
                   <p className="hint">
                     <b>Tick the circle</b> when a thing is done · <b>tap a price</b> to log what you actually paid
                   </p>
                 )}
 
-                <div className="tl">
-                  {d.rows.map((r, i) => {
+                <div className={`tl${editing ? ' editing' : ''}`}>
+                  {!d.rows.length && <p className="tl-empty">No stops in this day yet.</p>}
+
+                  {d.rows.map(r => {
                     if (r.sub) {
                       return (
                         <div key={r.id} className={`sub${s.done[r.id] ? ' done' : ''}`}>
@@ -334,8 +460,7 @@ export default function Trip() {
                     }
 
                     const st = r.at ? stops[stopIdx[r.at]] : null;
-                    const move = (r.dist || r.dur) ? hopOf(r) : null;
-                    const first = !d.rows.slice(0, i).some(x => !x.sub);
+                    const move = hopFor(r);
 
                     return (
                       <div key={r.id} className="node">
@@ -343,14 +468,20 @@ export default function Trip() {
                           <div className="hop">
                             <span className="hop-ico">{move.icon}</span>
                             <p>
-                              {first ? 'Get there ' : 'Then '}{move.word}
-                              {r.dist && <b>{r.dist}</b>}
-                              {r.dur && <b>{r.dur}</b>}
+                              {move.word}
+                              {move.dist && <b className={move.auto ? 'auto' : ''}
+                                title={move.auto ? 'worked out from the coordinates' : undefined}>{move.dist}</b>}
+                              {move.dur && <b className={move.auto ? 'auto' : ''}
+                                title={move.auto ? 'worked out from the coordinates' : undefined}>{move.dur}</b>}
                             </p>
-                            {r.travel && (
-                              <b className="hop-cost">LKR {cur(rowCost(r.travel, pax, s.actual[`${r.id}:tr`]))}
-                                <span> ({inr(rowCost(r.travel, pax, s.actual[`${r.id}:tr`]))})</span>
-                              </b>
+                            <Price cost={r.tcost || ZERO} pax={pax} fx={trip.fx} fare
+                              actual={s.actual[fareId(r)]} onChange={v => setActual(fareId(r), v)} />
+
+                            {editing && !move.auto && (
+                              <div className="rowops">
+                                <button onClick={() => shiftTravel(d.n, r, -1)} title="Move this journey up">↑</button>
+                                <button onClick={() => shiftTravel(d.n, r, 1)} title="Move this journey down">↓</button>
+                              </div>
                             )}
                           </div>
                         )}
@@ -375,6 +506,14 @@ export default function Trip() {
 
                           <Price cost={r.cost} pax={pax} fx={trip.fx}
                             actual={s.actual[r.id]} onChange={v => setActual(r.id, v)} />
+
+                          {editing && (
+                            <div className="rowops">
+                              <button onClick={() => ops.moveRow(d.n, r.id, -1)} title="Move up">↑</button>
+                              <button onClick={() => ops.moveRow(d.n, r.id, 1)} title="Move down">↓</button>
+                              <button onClick={() => setSheet({ dayN: d.n, edit: { row: r } })} title="Edit">✎</button>
+                            </div>
+                          )}
                         </div>
 
                         {r.alt && (
@@ -387,6 +526,12 @@ export default function Trip() {
                       </div>
                     );
                   })}
+
+                  {editing && (
+                    <button className="addrow" onClick={() => setSheet({ dayN: d.n })}>
+                      ＋ Add a stop to this day
+                    </button>
+                  )}
                 </div>
 
                 {!!d.flags?.length && (
@@ -407,6 +552,15 @@ export default function Trip() {
                       );
                     })}
                   </section>
+                )}
+
+                {editing && (
+                  <div className="dayops">
+                    <button onClick={() => setOpen(ops.addDay())}>＋ Add another day</button>
+                    <button className="warn" onClick={() => {
+                      if (confirm(`Delete day ${d.n} and everything in it?`)) ops.removeDay(d.n);
+                    }}>Delete day {d.n}</button>
+                  </div>
                 )}
               </article>
             );
@@ -462,39 +616,97 @@ export default function Trip() {
             <div key={h.id} className="stay">
               <div className="stay-n">{i + 1}</div>
               <div className="stay-b">
-                <b>{h.name}</b>
-                <p>{h.note || `${h.nights} night${h.nights > 1 ? 's' : ''}`}</p>
-                <a href={h.url} target="_blank" rel="noopener noreferrer">Open the booking ↗</a>
+                {editing ? (
+                  <div className="stack">
+                    <input className="inline-in" defaultValue={h.name} placeholder="Where you're staying"
+                      key={`sn${h.id}`} onBlur={e => ops.updateStay(h.id, { name: e.target.value })} />
+                    <input className="inline-in sm" defaultValue={h.note} placeholder="Room, check-in, anything worth remembering"
+                      key={`so${h.id}`} onBlur={e => ops.updateStay(h.id, { note: e.target.value })} />
+                    <input className="inline-in sm" defaultValue={h.url} placeholder="Booking link"
+                      key={`su${h.id}`} onBlur={e => ops.updateStay(h.id, { url: e.target.value })} />
+                  </div>
+                ) : (
+                  <>
+                    <b>{h.name}</b>
+                    <p>{h.note || `${h.nights} night${h.nights > 1 ? 's' : ''}`}</p>
+                    {h.url && <a href={h.url} target="_blank" rel="noopener noreferrer">Open the booking ↗</a>}
+                  </>
+                )}
               </div>
               <div className="stay-r">
-                <span className="nights">{h.nights} night{h.nights > 1 ? 's' : ''}</span>
+                {editing ? (
+                  <div className="stay-edit">
+                    <input className="inline-in xs" type="number" min="0" defaultValue={h.nights}
+                      key={`sg${h.id}`} onBlur={e => ops.updateStay(h.id, { nights: Number(e.target.value) || 0 })} />
+                    <span className="nights">nights</span>
+                    <button className="rowops-x" onClick={() => {
+                      if (confirm(`Remove ${h.name}?`)) ops.removeStay(h.id);
+                    }}>✕</button>
+                  </div>
+                ) : (
+                  <span className="nights">{h.nights} night{h.nights > 1 ? 's' : ''}</span>
+                )}
                 <Price cost={h.cost} pax={pax} fx={trip.fx}
                   actual={s.actual[h.id]} onChange={v => setActual(h.id, v)} />
               </div>
             </div>
           ))}
 
-          {tab === 'Tasks' && !tasks.length &&
+          {tab === 'Stay' && editing && (
+            <button className="addrow standalone" onClick={() => ops.addStay()}>＋ Add a booking</button>
+          )}
+
+          {tab === 'Tasks' && !tasks.length && !editing &&
             <div className="empty"><b>No tasks yet</b><p>Things to sort before you fly will collect here.</p></div>}
 
           {tab === 'Tasks' && tasks.map(g => {
             const left = g.items.filter(([tid]) => !s.tasks[tid]).length;
             return (
               <section key={g.cat} className="tgroup">
-                <h3>{g.cat}<b className={left ? '' : 'clear'}>{left ? `${left} left` : 'all done'}</b></h3>
+                <h3>
+                  {editing
+                    ? <input className="inline-in sm" defaultValue={g.cat} key={`tc${g.cat}`}
+                        onBlur={e => e.target.value !== g.cat && ops.renameCat(g.cat, e.target.value)} />
+                    : g.cat}
+                  <b className={left ? '' : 'clear'}>{left ? `${left} left` : 'all done'}</b>
+                </h3>
                 {g.items.map(([tid, label]) => (
-                  <div key={tid} className={`titem${s.tasks[tid] ? ' done' : ''}`} onClick={() => toggleTask(tid)}>
-                    <span className="tick">{s.tasks[tid] ? '✓' : ''}</span>
-                    <span className="tlabel">{label}</span>
+                  <div key={tid} className={`titem${s.tasks[tid] ? ' done' : ''}`}>
+                    <span className="tick" onClick={() => toggleTask(tid)}>{s.tasks[tid] ? '✓' : ''}</span>
+                    {editing
+                      ? <input className="inline-in" defaultValue={label} key={`tl${tid}`}
+                          autoFocus={tid === freshTask} placeholder="What needs doing"
+                          onBlur={e => ops.updateTask(tid, e.target.value)} />
+                      : <span className="tlabel" onClick={() => toggleTask(tid)}>{label || 'Untitled'}</span>}
+                    {editing && <button className="rowops-x" onClick={() => ops.removeTask(tid)}>✕</button>}
                   </div>
                 ))}
+                {editing && (
+                  <button className="addrow inline" onClick={() => setFreshTask(ops.addTask(g.cat, ''))}>＋ Add to this list</button>
+                )}
               </section>
             );
           })}
 
+          {tab === 'Tasks' && editing && (
+            <button className="addrow standalone" onClick={() => {
+              const cat = prompt('Name this list', 'Before we fly');
+              if (cat) setFreshTask(ops.addTask(cat, ''));
+            }}>＋ Add a new list</button>
+          )}
+
           {tab === 'Photos' && <Photos stops={stops} />}
         </div>
       </div>
+
+      <EditSheet
+        open={!!sheet}
+        onClose={() => setSheet(null)}
+        trip={trip}
+        ops={ops}
+        dayN={sheet?.dayN}
+        edit={sheet?.edit}
+      />
     </div>
   );
 }

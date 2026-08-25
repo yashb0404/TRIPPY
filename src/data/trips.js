@@ -278,9 +278,12 @@ const sriLanka = {
     {
       n:1, base:'hostel', date:'10 Sep 2026', title:'Land at Colombo, check in',
       rows:[
-        { id:'d1a', t:'22:40', dist:'35 km', dur:'47 min', s:'Land at BIA.', note:'Immigration + bags, then book a cab to hostel.', at:'bia',
-          cost:{ exp:3500, per:'total' } },
-        { id:'d1b', t:'23:00', s:'Galle Face Terrace Hostel.', note:'Check in. 2 dorm beds.', at:'hostel',
+        { id:'d1a', t:'22:40', s:'Land at BIA.', note:'Immigration + bags, then book a cab to hostel.', at:'bia',
+          cost:{ exp:0, per:'total' } },
+        /* the cab belongs to the ride, not to landing — dist/dur/tcost all
+           describe getting to the next stop */
+        { id:'d1b', t:'23:00', dist:'35 km', dur:'47 min', tcost:{ exp:3500, per:'total' },
+          s:'Galle Face Terrace Hostel.', note:'Check in. 2 dorm beds.', at:'hostel',
           cost:{ exp:6496, per:'total' } },
         { id:'d1d', dur:'8 min', s:'Optional: walk to Galle Face Green.', at:'gfg',
           cost:{ exp:0, per:'total' } },

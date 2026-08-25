@@ -1,18 +1,26 @@
-import { useEffect, useMemo, useState, useRef, Fragment } from 'react';
+import { useEffect, useMemo, useState, useRef, Fragment, memo } from 'react';
 import { MapContainer, TileLayer, Polyline, Marker, Circle, Popup, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { allLegs, applyRoutes, totalKm, totalMins, fmtDur, haversine } from '../geo.js';
-import { useRoutes } from '../route.js';
 import { useLiveLocation } from '../geoLive.js';
 
 /* Labelled pin, built as HTML so it inherits the CSS theme.
    Places read 0, 2, 3…; areas inside a place read 1A, 1B, 1C… */
-const pin = (label, state) => L.divIcon({
-  className: '',
-  html: `<div class="numpin ${state}${label.length > 1 ? ' wide' : ''}">${label}</div>`,
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
-});
+const iconCache = new Map();
+const pin = (label, state) => {
+  const key = `${label}|${state}`;
+  let ic = iconCache.get(key);
+  if (!ic) {
+    ic = L.divIcon({
+      className: '',
+      html: `<div class="numpin ${state}${label.length > 1 ? ' wide' : ''}">${label}</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+    iconCache.set(key, ic);
+  }
+  return ic;
+};
 
 /* A region groups spots — drawn as a soft boundary around all of them,
    not another pin cluttering the map. Radius covers the farthest spot
@@ -26,18 +34,31 @@ function regionBounds(r) {
   return { center, radius };
 }
 
-const regionLabel = (r) => L.divIcon({
-  className: '',
-  html: `<div class="regionlabel"><b>${r.n}</b>${r.name}</div>`,
-  iconSize: [0, 0],
-  iconAnchor: [0, 0],
-});
+const labelCache = new Map();
+const regionLabel = (r) => {
+  let ic = labelCache.get(r.id);
+  if (!ic) {
+    ic = L.divIcon({
+      className: '',
+      html: `<div class="regionlabel"><b>${r.n}</b>${r.name}</div>`,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    });
+    labelCache.set(r.id, ic);
+  }
+  return ic;
+};
 
-function Fly({ stop }) {
+/* Fly to a stop when you actually pick a different one — keyed on the id, not
+   the object. Depending on the object meant a new reference on every render
+   re-triggered the flight, which cancelled whatever pan or zoom you were in
+   the middle of and made the map feel stuck. */
+function Fly({ id, lat, lon }) {
   const map = useMap();
   useEffect(() => {
-    if (stop?.coord) map.flyTo(stop.coord, 14, { duration: 0.9 });
-  }, [stop, map]);
+    if (lat == null || lon == null) return;
+    map.flyTo([lat, lon], Math.max(map.getZoom(), 14), { duration: 0.8 });
+  }, [id, map]);
   return null;
 }
 
@@ -57,7 +78,7 @@ const dotIcon = L.divIcon({
   iconSize: [18, 18], iconAnchor: [9, 9],
 });
 
-export default function MapPane({ stops, regions = [], legMode, activeId, onPick, routes = {}, status = 'idle', routeFrom = 0, routeTo = -1, dayStart = -1, dayEnd = -1, dayLocal = -1, fx = 1 }) {
+function MapPane({ stops, regions = [], legMode, activeId, onPick, routes = {}, status = 'idle', routeFrom = 0, routeTo = -1, dayStart = -1, dayEnd = -1, dayLocal = -1, fx = 1 }) {
   const [tracking, setTracking] = useState(false);
   const { pos: live, error: liveError } = useLiveLocation(tracking);
 
@@ -211,7 +232,7 @@ export default function MapPane({ stops, regions = [], legMode, activeId, onPick
           </>
         )}
 
-        <Fly stop={active} />
+        <Fly id={active?.id} lat={active?.coord[0]} lon={active?.coord[1]} />
       </MapContainer>
 
       {tracking && (
@@ -222,3 +243,8 @@ export default function MapPane({ stops, regions = [], legMode, activeId, onPick
     </div>
   );
 }
+
+/* Ticking a box or logging a price re-renders the whole trip page. None of
+   that changes the map, but without this every one of those renders walked
+   27 markers and their popups again. */
+export default memo(MapPane);

@@ -103,13 +103,13 @@ button{cursor:pointer}
 
 /* paper grain — kills the flat plastic look at almost no opacity */
 .pane-side::before{content:'';position:absolute;inset:0;pointer-events:none;z-index:0;
-  opacity:.055;mix-blend-mode:multiply;
+  opacity:.05;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E")}
 
 /* ── header ─────────────────────────────────────────── */
 .thead{position:sticky;top:0;z-index:20;padding:16px 26px 0;
   background:linear-gradient(180deg,rgba(253,249,240,.96),rgba(246,240,229,.86));
-  backdrop-filter:blur(20px) saturate(1.5);border-bottom:1px solid var(--line)}
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .back{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--mut2);font-weight:600;
   transition:.18s;padding:5px 10px;border-radius:var(--r-sm);margin-left:-10px}
 .back span{transition:transform .18s}
@@ -228,41 +228,40 @@ button{cursor:pointer}
 /* ── the timeline: white bands are places you stop, tinted bands are
       the travel in between. that alternation is the whole readability
       of the day, so nothing else may claim those two backgrounds. ── */
-.tl{position:relative;margin-top:12px;background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow)}
+/* Each stop is its own card. Travel is a connector in the gap between two
+   cards — it belongs to neither, which is the whole point: a band welded to
+   one card reads as that stop's property rather than the journey between. */
+.tl{position:relative;margin-top:12px}
 .tl::before{content:'';position:absolute;left:32px;top:0;bottom:0;width:2px;z-index:0;
   background:linear-gradient(180deg,transparent 0,var(--line) 22px,
     var(--line) calc(100% - 22px),transparent 100%)}
 .node{position:relative;z-index:1}
-.node+.node .hop,.node+.node>.stop:first-child{border-top:1px solid var(--line2)}
+/* two stops running back to back still need air between the cards */
+.node+.node>.stop:first-child{margin-top:9px}
 
 /* travel */
 .hop{display:grid;grid-template-columns:30px 1fr auto;gap:14px;align-items:center;
-  padding:9px 18px;background:linear-gradient(180deg,#f4ede2,#f0e8da);border-bottom:1px solid var(--line2)}
-.hop-ico{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;
-  background:var(--surface);border:1px solid var(--line);justify-self:center;
-  box-shadow:0 1px 3px rgba(34,48,45,.06)}
+  padding:9px 4px 9px 0;background:transparent}
+.hop-ico{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:14px;
+  background:var(--bg2);border:1px solid var(--line);justify-self:center;
+  box-shadow:0 0 0 4px var(--bg)}
 .hop p{font-size:12px;color:var(--mut);display:flex;flex-wrap:wrap;align-items:center;gap:0 7px}
 .hop b{font-weight:600;color:var(--ink2);font-variant-numeric:tabular-nums;
   background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:2px 8px;font-size:11.5px}
 
-.hop b.hop-cost{justify-self:end;color:var(--teal);background:var(--surface);
-  border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:11.5px;
-  font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
-.hop b.hop-cost span{color:var(--mut);font-weight:600}
-
 /* a stop */
 .stop{display:grid;grid-template-columns:30px 1fr auto;gap:14px;align-items:flex-start;
-  padding:14px 18px;transition:background .15s}
-.stop:hover{background:#fdf8ee}
+  padding:14px 18px;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-md);box-shadow:var(--shadow);transition:.16s}
+.stop:hover{border-color:color-mix(in srgb,var(--teal) 32%,transparent);box-shadow:var(--shadow-lg)}
 .tick{width:26px;height:26px;border-radius:50%;border:2px solid color-mix(in srgb,var(--teal) 30%,var(--surface));background:var(--surface);
   display:grid;place-items:center;font-size:12px;font-weight:800;transition:.18s;justify-self:center;
-  color:transparent;box-shadow:0 0 0 4px var(--surface);position:relative;margin-top:1px}
+  color:transparent;position:relative;margin-top:1px}
 .stop:hover .tick{border-color:var(--teal)}
 .stop:hover .tick::after{content:'✓';position:absolute;color:var(--teal);opacity:.38;font-size:12px}
 .tick:hover{background:var(--teal-soft);transform:scale(1.08)}
 .stop.done .tick{background:var(--teal);border-color:var(--teal);color:#fff;
-  box-shadow:0 0 0 4px var(--surface),0 2px 7px rgba(31,138,114,.36)}
+  box-shadow:0 2px 7px rgba(23,131,107,.36)}
 .stop.done .tick::after{content:none}
 
 .stop-b{min-width:0;padding-top:1px}
@@ -283,7 +282,7 @@ button{cursor:pointer}
 
 /* a footnote hanging off the stop above it — never its own stop */
 .sub{display:grid;grid-template-columns:16px 1fr auto;gap:11px;align-items:flex-start;
-  margin:0 18px 12px 62px;padding:9px 12px;border-radius:var(--r-md);background:var(--bg2);
+  margin:9px 0 0 62px;padding:9px 12px;border-radius:var(--r-md);background:var(--bg2);
   border:1px solid var(--line2);position:relative}
 .sub::before{content:'';position:absolute;left:-16px;top:-6px;width:14px;height:22px;
   border-left:2px solid var(--line);border-bottom:2px solid var(--line);border-bottom-left-radius:8px}
@@ -300,7 +299,7 @@ button{cursor:pointer}
 .sub .price small{font-size:10.5px}
 
 /* an alternative to the stop above it */
-.alt{display:flex;align-items:center;gap:10px;margin:0 18px 12px 62px;padding:8px 12px;
+.alt{display:flex;align-items:center;gap:10px;margin:9px 0 0 62px;padding:8px 12px;
   font-size:12.5px;color:var(--mut);background:var(--sun-soft);border-radius:var(--r-md)}
 .alt>span{font-size:9.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--sun);
   flex-shrink:0}
@@ -315,15 +314,22 @@ button{cursor:pointer}
 .price button:hover{border-color:var(--teal);background:var(--teal-soft);color:var(--teal-d)}
 .pen{font-style:normal;font-size:10px;opacity:0;transition:.16s}
 .price button:hover .pen{opacity:.7}
-.price .act{color:var(--sun);background:var(--sun-soft)}
-.price .act:hover{color:var(--sun);border-color:var(--sun);background:var(--sun-soft)}
+/* fares live inside the tinted travel band, so they stay small and the
+   empty state has to invite a number rather than claim there wasn't one */
+.hop{grid-template-columns:30px 1fr auto}
+.price.fare{min-width:auto}
+.price.fare button{font-size:12.5px;padding:2px 8px}
+.price.fare small{font-size:10.5px;margin-top:2px}
+.price.fare input{width:82px;font-size:12.5px;padding:2px 8px}
+.addfare{font-size:11px;font-weight:700;color:var(--mut2);background:transparent;
+  border:1px dashed var(--line)!important;border-radius:99px;padding:3px 9px;transition:.15s}
+.addfare:hover{color:var(--teal);border-color:var(--teal)!important;background:var(--teal-soft)!important}
+.ref{font-size:14.5px;font-weight:700;color:var(--mut);font-variant-numeric:tabular-nums;
+  padding:3px 9px;border-radius:var(--r-sm);background:var(--bg2)}
 .nofee{font-size:11.5px;color:var(--leaf);font-weight:700;padding:3px 9px;
   background:var(--leaf-soft);border-radius:99px}
 .price small{font-size:11px;margin-top:4px;padding-right:2px;font-variant-numeric:tabular-nums;color:var(--mut2)}
 .price small em{font-style:normal;font-weight:700}
-.price small.up{color:var(--clay)}
-.price small.down{color:var(--leaf)}
-.price small.paid{color:var(--mut2)}
 .price input{width:104px;font-size:14.5px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;
   background:var(--surface);border:1.5px solid var(--teal);border-radius:var(--r-sm);padding:3px 9px;
   outline:none;box-shadow:var(--ring)}
@@ -437,6 +443,172 @@ button{cursor:pointer}
   background:rgba(255,255,255,.5)}
 .empty b{display:block;font-family:var(--serif);font-size:19px;font-weight:600;color:var(--ink2)}
 .empty p{font-size:13.5px;color:var(--mut2);margin-top:7px}
+
+/* ══════════════════════════════════════════════════════════════════
+   EDITING
+   Edit mode stays quiet: the same page with affordances added, never a
+   separate "admin" skin that turns planning into data entry.
+   ══════════════════════════════════════════════════════════════════ */
+
+.thead-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.editbtn{font-size:12px;font-weight:700;padding:6px 13px;border-radius:99px;
+  border:1px solid var(--line);background:var(--surface);color:var(--mut);
+  transition:.16s;box-shadow:var(--shadow);white-space:nowrap}
+.editbtn:hover{border-color:var(--teal);color:var(--teal)}
+.editbtn.on{background:var(--teal);border-color:var(--teal);color:#fff;
+  box-shadow:0 3px 12px -3px rgba(23,131,107,.55)}
+
+.editbar{position:relative;z-index:1;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  margin:14px 26px 0;padding:10px 15px;border-radius:var(--r-md);font-size:12.5px;color:var(--mut);
+  background:var(--sun-soft);border:1px solid color-mix(in srgb,var(--sun) 22%,transparent)}
+.stalebar{background:var(--clay-soft);border-color:color-mix(in srgb,var(--clay) 26%,transparent)}
+.stalebar b{color:var(--clay)}
+.stalebar .editbar-a button:hover{border-color:var(--clay);color:var(--clay)}
+.editbar b{color:var(--sun);font-weight:700}
+.editbar-a{margin-left:auto;display:flex;gap:7px}
+.editbar-a button{font-size:11.5px;font-weight:700;padding:5px 11px;border-radius:99px;
+  background:var(--surface);border:1px solid var(--line);color:var(--ink2);transition:.16s;white-space:nowrap}
+.editbar-a button:hover{border-color:var(--sun);color:var(--sun)}
+.editbar-a button.warn:hover{border-color:var(--clay);color:var(--clay)}
+
+/* row controls slot in as a fourth column rather than floating over the price */
+.tl.editing .stop,.tl.editing .hop{grid-template-columns:30px 1fr auto auto}
+/* an auto-derived hop has nothing to move, so its row keeps the plain layout */
+.tl.editing .hop:not(:has(.rowops)){grid-template-columns:30px 1fr auto}
+.rowops{display:flex;gap:3px;align-self:center;padding-left:4px}
+.rowops button{width:24px;height:24px;border-radius:7px;font-size:12px;color:var(--mut2);
+  border:1px solid transparent;transition:.14s;line-height:1}
+.rowops button:hover{background:var(--teal-soft);color:var(--teal);
+  border-color:color-mix(in srgb,var(--teal) 25%,transparent)}
+.rowops-x{width:24px;height:24px;border-radius:7px;font-size:12px;color:var(--mut2);
+  border:1px solid transparent;flex-shrink:0;transition:.14s}
+.rowops-x:hover{background:var(--clay-soft);color:var(--clay)}
+
+.addrow{display:block;width:100%;margin-top:9px;padding:12px;font-size:12.5px;font-weight:700;
+  color:var(--teal);background:transparent;border-radius:var(--r-md);transition:.16s;
+  border:1.5px dashed color-mix(in srgb,var(--teal) 32%,transparent)}
+.addrow:hover{background:var(--teal-soft)}
+.addrow.standalone{border:1.5px dashed color-mix(in srgb,var(--teal) 32%,transparent);
+  border-radius:var(--r-md);background:transparent;margin-top:4px}
+.addrow.standalone:hover{background:var(--teal-soft)}
+.addrow.inline{border:0;background:transparent;text-align:left;padding:11px 0 6px;font-size:12px}
+.addrow.inline:hover{color:var(--teal-d);background:transparent}
+
+.tl-empty{padding:22px 18px;text-align:center;font-size:13px;color:var(--mut2);
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md)}
+
+.dayops{display:flex;gap:8px;margin-top:12px}
+.dayops button{flex:1;padding:10px;font-size:12.5px;font-weight:700;border-radius:var(--r-md);
+  border:1.5px dashed color-mix(in srgb,var(--teal) 32%,transparent);color:var(--teal);transition:.16s}
+.dayops button:hover{background:var(--teal-soft)}
+.dayops button.warn{border-color:color-mix(in srgb,var(--clay) 30%,transparent);color:var(--clay)}
+.dayops button.warn:hover{background:var(--clay-soft)}
+
+/* inline fields — sit where the text sat, so nothing jumps in edit mode */
+.inline-in{width:100%;font:inherit;color:inherit;padding:5px 9px;border-radius:var(--r-sm);
+  background:var(--surface);border:1px solid var(--line);transition:.15s;outline:none}
+.inline-in:hover{border-color:color-mix(in srgb,var(--teal) 35%,transparent)}
+.inline-in:focus{border-color:var(--teal);box-shadow:var(--ring)}
+.inline-in.big{font-family:var(--serif);font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.inline-in.sm{font-size:12.5px;width:auto;min-width:140px;flex:1}
+.inline-in.xs{width:52px;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+.stack{display:flex;flex-direction:column;gap:6px}
+.stay-edit{display:flex;align-items:center;gap:7px}
+.titem .inline-in{flex:1}
+
+/* ══ SMART LOCATION ══ */
+.sl-in{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:var(--r-md);
+  background:var(--surface);border:1.5px solid var(--line);transition:.16s}
+.sl-in:focus-within{border-color:var(--teal);box-shadow:var(--ring)}
+.sl-ico{color:var(--teal);font-size:14px;flex-shrink:0}
+.sl-in input{flex:1;font-size:14px;outline:none;background:none;min-width:0}
+.sl-x{width:20px;height:20px;border-radius:50%;font-size:10px;color:var(--mut2);flex-shrink:0}
+.sl-x:hover{background:var(--bg2);color:var(--ink)}
+
+.sl-hint{font-size:11.5px;color:var(--mut2);line-height:1.6;margin-top:7px;padding:0 2px}
+.sl-hint b{color:var(--ink2);font-weight:700;font-variant-numeric:tabular-nums}
+.sl-hint.warn{color:var(--clay)}
+.sl-hint.warn b{color:var(--clay)}
+
+.sl-list{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.sl-hit{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-top:8px;
+  padding:10px 13px;border-radius:var(--r-md);background:var(--surface);
+  border:1px solid var(--line);transition:.16s}
+.sl-list .sl-hit{margin-top:0}
+.sl-hit:hover{border-color:var(--teal);background:var(--teal-soft)}
+.sl-hit-b{flex:1;min-width:0}
+.sl-hit-b b{display:block;font-size:14px;font-weight:600;letter-spacing:-.015em}
+.sl-hit-b span{display:block;font-size:12px;color:var(--mut);margin-top:2px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-hit-b em{display:block;font-style:normal;font-size:11px;color:var(--mut2);margin-top:3px;
+  font-variant-numeric:tabular-nums}
+.sl-use{font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--teal);
+  background:var(--teal-soft);padding:5px 10px;border-radius:99px;flex-shrink:0}
+.sl-hit:hover .sl-use{background:var(--teal);color:#fff}
+
+/* a distance the app worked out, rather than one that was typed in */
+.hop b.auto{border-style:dashed;color:var(--mut)}
+
+/* ══ EDIT SHEET ══ */
+.sheet-wrap{position:fixed;inset:0;z-index:1000;background:rgba(42,36,29,.45);
+  backdrop-filter:blur(6px);display:grid;place-items:center;padding:28px;animation:fadein .18s ease}
+.sheet{width:min(520px,100%);max-height:88vh;display:flex;flex-direction:column;
+  background:var(--bg);border-radius:var(--r-xl);overflow:hidden;
+  box-shadow:0 30px 80px -20px rgba(42,36,29,.6);animation:sheetin .22s cubic-bezier(.2,.9,.3,1)}
+@keyframes sheetin{from{transform:translateY(14px) scale(.98);opacity:0}}
+.sheet-h{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
+  padding:17px 20px 15px;background:var(--surface);border-bottom:1px solid var(--line)}
+.sheet-h h3{font-family:var(--serif);font-size:20px;font-weight:600;margin-top:7px;letter-spacing:-.02em}
+.sheet-x{width:30px;height:30px;border-radius:var(--r-sm);color:var(--mut2);font-size:13px;
+  transition:.15s;flex-shrink:0}
+.sheet-x:hover{background:var(--bg2);color:var(--ink)}
+.sheet-b{padding:18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:15px}
+
+.fld{display:block}
+.fld-l{display:flex;align-items:baseline;gap:8px;font-size:11px;font-weight:800;letter-spacing:.07em;
+  text-transform:uppercase;color:var(--mut2);margin-bottom:6px}
+.fld-l em{font-style:normal;font-weight:600;letter-spacing:0;text-transform:none;
+  font-size:11.5px;color:var(--mut2)}
+.fld input,.fld textarea,.fld select{width:100%;font:inherit;font-size:14px;color:var(--ink);
+  padding:9px 12px;border-radius:var(--r-md);background:var(--surface);border:1.5px solid var(--line);
+  outline:none;transition:.16s;resize:vertical}
+.fld input:focus,.fld textarea:focus,.fld select:focus{border-color:var(--teal);box-shadow:var(--ring)}
+.fld-row{display:grid;grid-template-columns:1fr 1.4fr;gap:13px}
+
+.cost-in{display:flex;gap:7px}
+.cost-in input{flex:1;font-variant-numeric:tabular-nums}
+.seg{display:flex;background:var(--bg2);border-radius:var(--r-md);padding:3px;flex-shrink:0}
+.seg button{font-size:12px;font-weight:700;padding:0 12px;border-radius:var(--r-sm);
+  color:var(--mut);transition:.15s}
+.seg button.on{background:var(--surface);color:var(--teal);box-shadow:var(--shadow)}
+
+.picked{display:flex;align-items:center;gap:13px;padding:12px 14px;border-radius:var(--r-md);
+  background:var(--teal-soft);border:1px solid color-mix(in srgb,var(--teal) 26%,transparent)}
+.picked-b{flex:1;min-width:0}
+.picked-b b{display:block;font-size:15px;font-weight:600;letter-spacing:-.015em}
+.picked-b span{display:block;font-size:12px;color:var(--mut);margin-top:2px}
+.picked-b em{display:block;font-style:normal;font-size:11px;color:var(--teal);margin-top:4px;
+  font-weight:600;font-variant-numeric:tabular-nums}
+.picked>button{font-size:11.5px;font-weight:700;color:var(--teal);background:var(--surface);
+  border:1px solid color-mix(in srgb,var(--teal) 30%,transparent);padding:6px 12px;border-radius:99px;
+  flex-shrink:0;transition:.15s}
+.picked>button:hover{background:var(--teal);color:#fff;border-color:var(--teal)}
+
+.sheet-note{font-size:11.5px;color:var(--mut2);line-height:1.6;padding:2px}
+.sheet-f{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 20px;background:var(--surface);border-top:1px solid var(--line)}
+.sheet-f>div{display:flex;gap:8px;margin-left:auto}
+.btn-ghost{font-size:13px;font-weight:600;padding:9px 16px;border-radius:var(--r-md);
+  color:var(--mut);transition:.15s}
+.btn-ghost:hover{background:var(--bg2);color:var(--ink)}
+.btn-go{font-size:13px;font-weight:700;padding:9px 20px;border-radius:var(--r-md);
+  background:var(--teal);color:#fff;transition:.16s;box-shadow:0 3px 12px -3px rgba(23,131,107,.55)}
+.btn-go:hover:not(:disabled){background:var(--teal-d)}
+.btn-go:disabled{opacity:.4;cursor:default;box-shadow:none}
+.btn-del{font-size:13px;font-weight:600;padding:9px 14px;border-radius:var(--r-md);
+  color:var(--clay);transition:.15s}
+.btn-del:hover{background:var(--clay-soft)}
+.empty .btn-go{margin-top:16px}
 
 /* ══ MAP ══ */
 .leaflet-container{width:100%;height:100%;background:#e8eef0;font-family:var(--sans)}
